@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolPulse v0.3 — Lantern RPC Diff, Token-2022 Withheld-Fee &amp; Blockhash TTL Lens</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+          <defs>
+            <linearGradient id="solGrad" x1="0" y1="0" x2="32" y2="32">
+              <stop offset="0%" stop-color="#14F195" />
+              <stop offset="100%" stop-color="#9945FF" />
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="28" height="28" rx="8" stroke="url(#solGrad)" stroke-width="2.2" />
+          <path d="M7 17h4.2l2.3-6 4 11 2.4-5H25" stroke="url(#solGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <div>
+        <h1>SolPulse <span class="badge">v0.3 · Build Station</span></h1>
+        <p class="subtitle">Read-only Lantern vs Public RPC Diff, Token-2022 Withheld-Fee Blocker &amp; Blockhash TTL Lens</p>
+      </div>
+    </div>
+
+    <div class="rpc-bar">
+      <label for="rpcPreset" class="sr-only">Select Solana RPC Network</label>
+      <select id="rpcPreset" class="select">
+        <option value="https://api.devnet.solana.com" selected>Solana Devnet (Public RPC)</option>
+        <option value="https://api.mainnet-beta.solana.com">Solana Mainnet-Beta (Public RPC)</option>
+        <option value="http://127.0.0.1:8899">Local / Lantern RPC (127.0.0.1:8899)</option>
+        <option value="custom">Custom RPC Endpoint...</option>
+      </select>
+      <input
+        id="customRpcInput"
+        type="url"
+        class="input hidden"
+        placeholder="https://your-rpc-endpoint.example"
+        aria-label="Custom RPC URL"
+      />
+      <button id="startDemoBtn" class="btn btn-demo" type="button">▶ Auto Demo v0.3 (66s)</button>
+      <span id="rpcStatusPill" class="status-pill status-idle">
+        <span class="dot"></span>
+        <span id="rpcStatusText">Ready</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="tabs" role="tablist" aria-label="SolPulse modules">
+      <button class="tab active" data-tab="rpc" role="tab" aria-selected="true">
+        1. Lantern vs Public RPC Diff <span class="new-pill">v0.3</span>
+      </button>
+      <button class="tab" data-tab="rent" role="tab" aria-selected="false">
+        2. Token-2022 Withheld-Fee &amp; Rent <span class="new-pill">v0.3</span>
+      </button>
+      <button class="tab" data-tab="tx" role="tab" aria-selected="false">
+        3. Tx CU &amp; Blockhash TTL <span class="new-pill">v0.3</span>
+      </button>
+      <button class="tab" data-tab="notes" role="tab" aria-selected="false">
+        4. v0.3 Build Log
+      </button>
+    </nav>
+
+    <!-- TAB 1: LANTERN VS PUBLIC RPC DIFF & PRIORITY FEES -->
+    <section id="tab-rpc" class="panel active" role="tabpanel">
+      <div class="panel-header">
+        <div>
+          <h2>Lantern Local RPC vs. Public RPC Diff &amp; Priority Fee Inspector</h2>
+          <p class="muted">
+            Benchmarks public Solana RPCs head-to-head against a local Lantern / test-validator endpoint (<code>127.0.0.1:8899</code>)
+            across 5 sequential probes, exposing tail-latency spikes, slot lag, and P50 / P75 / P90 priority fees.
+          </p>
+        </div>
+        <div class="actions">
+          <button id="runBenchmarkBtn" class="btn btn-primary" type="button">Run Benchmark</button>
+          <button id="runLanternDiffBtn" class="btn btn-secondary" type="button">Run Lantern vs Public Diff</button>
+          <button id="compareRpcBtn" class="btn btn-ghost" type="button">Compare All RPCs</button>
+        </div>
+      </div>
+
+      <div id="rpcAlert" class="alert hidden"></div>
+
+      <div class="grid-4">
+        <article class="stat-card">
+          <span class="stat-label">Round-Trip Latency</span>
+          <strong id="metricLatency" class="stat-value">—</strong>
+          <span id="metricLatencySub" class="stat-sub">Click benchmark to measure</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Current Slot</span>
+          <strong id="metricSlot" class="stat-value">—</strong>
+          <span id="metricHeightSub" class="stat-sub">Block height: —</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Solana Core Version</span>
+          <strong id="metricVersion" class="stat-value">—</strong>
+          <span id="metricSamplesSub" class="stat-sub">Fee samples: —</span>
+        </article>
+        <article class="stat-card accent-card">
+          <span class="stat-label">Recommended P75 Fee</span>
+          <strong id="metricP75" class="stat-value">—</strong>
+          <span id="metricP75Sub" class="stat-sub">microLamports / CU</span>
+        </article>
+      </div>
+
+      <!-- NEW IN v0.3: HEAD-TO-HEAD LANTERN VS PUBLIC RPC DIFF -->
+      <div id="lanternDiffCard" class="card accent-outline">
+        <div class="card-head">
+          <div>
+            <h3>Head-to-Head 5x Jitter Diff: Public RPC vs. Local Lantern RPC</h3>
+            <p class="muted small">Probes Endpoint A &amp; Endpoint B 5x sequentially. If local <code>127.0.0.1:8899</code> is offline, optionally overlays a clearly labeled Localhost Reference Baseline (~3 ms).</p>
+          </div>
+          <span id="jitterChip" class="chip">Ready for 5x Diff</span>
+        </div>
+        <div class="diff-controls">
+          <select id="diffEndpointA" class="select">
+            <option value="https://api.devnet.solana.com" selected>A: Public Devnet RPC</option>
+            <option value="https://api.mainnet-beta.solana.com">A: Public Mainnet-Beta RPC</option>
+          </select>
+          <select id="diffEndpointB" class="select">
+            <option value="http://127.0.0.1:8899" selected>B: Local Lantern RPC (127.0.0.1:8899)</option>
+            <option value="https://api.mainnet-beta.solana.com">B: Public Mainnet-Beta RPC</option>
+            <option value="https://api.devnet.solana.com">B: Public Devnet RPC</option>
+          </select>
+          <label class="toggle-label">
+            <input id="refBaselineToggle" type="checkbox" checked />
+            <span>Show Localhost Reference Overlay if <code>127.0.0.1:8899</code> offline</span>
+          </label>
+          <button id="copyLanternCmdBtn" class="pill-btn" type="button">Copy Local RPC Command</button>
+        </div>
+        <div id="jitterWrap" class="jitter-wrap">
+          <div class="empty-state">Click <strong>Run Lantern vs Public Diff</strong> to plot dual-series latency, jitter delta, and speedup factor.</div>
+        </div>
+      </div>
+
+      <div class="split-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Priority Fee Distribution (microLamports / CU)</h3>
+            <span class="chip">Last 150 Slots</span>
+          </div>
+          <div id="feeBars" class="bar-chart">
+            <div class="empty-state">Run a live benchmark to chart recent Solana priority fee percentiles.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Transaction Fee &amp; Compute Unit Estimator</h3>
+            <span class="chip">Base: 5,000 lamports</span>
+          </div>
+          <div class="calc-row">
+            <label for="cuPreset">Transaction Profile</label>
+            <select id="cuPreset" class="select full">
+              <option value="50000">Simple SPL Transfer (50,000 CU)</option>
+              <option value="200000" selected>Standard DeFi Swap (200,000 CU)</option>
+              <option value="400000">Multi-Hop / Aggregator Swap (400,000 CU)</option>
+              <option value="800000">Complex Program Interaction (800,000 CU)</option>
+            </select>
+          </div>
+          <div class="calc-row">
+            <label for="tierSelect">Fee Urgency Tier</label>
+            <select id="tierSelect" class="select full">
+              <option value="p50">Standard (P50 Median)</option>
+              <option value="p75" selected>Fast / Recommended (P75)</option>
+              <option value="p90">High Congestion (P90)</option>
+              <option value="max">Max Observed</option>
+            </select>
+          </div>
+          <div class="calc-summary">
+            <div>
+              <span class="muted small">Estimated Total Tx Cost</span>
+              <strong id="estSolCost" class="big-sol">0.000005000 SOL</strong>
+            </div>
+            <div class="right">
+              <span class="muted small">Priority Portion</span>
+              <span id="estPriorityLamports" class="mono">0 lamports</span>
+            </div>
+          </div>
+          <p class="formula-note">
+            Formula: <code>5,000 + ceil((ComputeUnits × microLamports) / 1,000,000)</code> lamports
+          </p>
+        </div>
+      </div>
+
+      <div id="compareCard" class="card hidden">
+        <div class="card-head">
+          <h3>Multi-RPC Latency &amp; Health Comparison</h3>
+          <span class="chip">Live Parallel Probe</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Status</th>
+                <th>Latency</th>
+                <th>Slot</th>
+                <th>P75 Priority Fee</th>
+              </tr>
+            </thead>
+            <tbody id="compareBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TOKEN-2022 WITHHELD-FEE & DUAL RENT SCANNER -->
+    <section id="tab-rent" class="panel" role="tabpanel">
+      <div class="panel-header">
+        <div>
+          <h2>Token-2022 Withheld-Fee Blocker &amp; Dual Rent Scanner</h2>
+          <p class="muted">
+            Audits Legacy SPL (<code>Tokenkeg...</code>) &amp; <strong>Token-2022</strong> (<code>TokenzQd...</code>) zero-balance ATAs,
+            parses <code>account.data.parsed.info.extensions</code> to catch non-zero <code>transferFeeAmount.withheldAmount</code> close-blockers,
+            and inspects any Token-2022 mint's live extension flags.
+          </p>
+        </div>
+        <div class="actions">
+          <button id="exportRentBtn" class="btn btn-ghost" type="button" disabled>Export Audit JSON</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="scan-form">
+          <input
+            id="walletAddressInput"
+            type="text"
+            class="input flex-1 mono"
+            placeholder="Paste any Solana public address (Base58)..."
+            aria-label="Solana wallet address"
+          />
+          <button id="scanRentBtn" class="btn btn-primary" type="button">Scan SPL + Token-2022</button>
+        </div>
+        <div class="sample-row">
+          <span class="muted small">Quick tests (100% read-only):</span>
+          <button class="pill-btn" data-address="Vote111111111111111111111111111111111111111" data-net="https://api.devnet.solana.com" type="button">Devnet System Sample</button>
+          <button class="pill-btn" data-address="vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg" data-net="https://api.mainnet-beta.solana.com" type="button">Mainnet Active Wallet</button>
+          <button class="pill-btn" data-address="demo" data-net="demo" type="button">Load v0.3 Withheld-Fee Preview</button>
+        </div>
+      </div>
+
+      <div id="rentAlert" class="alert hidden"></div>
+
+      <div class="grid-4">
+        <article class="stat-card">
+          <span class="stat-label">Native SOL Balance</span>
+          <strong id="rentSolBalance" class="stat-value">—</strong>
+          <span class="stat-sub">Live RPC getBalance</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Closable 0-Balance ATAs</span>
+          <strong id="rentEmptyAccounts" class="stat-value">—</strong>
+          <span id="rentProgramSplit" class="stat-sub">SPL: — · Token-2022: —</span>
+        </article>
+        <article class="stat-card warn-card">
+          <span class="stat-label">Blocked (Withheld Fees)</span>
+          <strong id="rentBlockedAccounts" class="stat-value">—</strong>
+          <span id="rentBlockedSub" class="stat-sub">Needs harvest before close</span>
+        </article>
+        <article class="stat-card accent-card">
+          <span class="stat-label">Immediately Reclaimable</span>
+          <strong id="rentReclaimable" class="stat-value">—</strong>
+          <span id="rentLockedByFeeSub" class="stat-sub">Excludes blocked accounts</span>
+        </article>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Empty SPL &amp; Token-2022 Accounts + Extension Diagnostics</h3>
+          <span id="rentModeChip" class="chip">v0.3 Extension-Aware Audit</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Program</th>
+                <th>Token Account (ATA)</th>
+                <th>Extensions / Close Status</th>
+                <th>Locked Rent</th>
+                <th>Safe CLI Action</th>
+              </tr>
+            </thead>
+            <tbody id="rentTableBody">
+              <tr>
+                <td colspan="5" class="empty-cell">Enter a Solana address above or click "Load v0.3 Withheld-Fee Preview".</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- NEW IN v0.3: LIVE TOKEN-2022 MINT EXTENSION INSPECTOR -->
+      <div id="mintCard" class="card">
+        <div class="card-head">
+          <h3>Live Token-2022 Mint Extension Inspector (<code>getAccountInfo</code>)</h3>
+          <span id="mintStatusChip" class="chip">Live Onchain Lookup</span>
+        </div>
+        <div class="scan-form">
+          <input
+            id="mintAddressInput"
+            type="text"
+            class="input flex-1 mono"
+            placeholder="Paste a Token-2022 or SPL Mint address (e.g. PYUSD Mainnet or Devnet mint)..."
+            aria-label="Token Mint Address"
+          />
+          <button id="inspectMintBtn" class="btn btn-secondary" type="button">Inspect Mint Extensions</button>
+          <button id="loadPyusdBtn" class="pill-btn" type="button">Probe PYUSD (Mainnet Token-2022)</button>
+          <button id="loadUsdcDevnetBtn" class="pill-btn" type="button">Probe Devnet USDC Mint</button>
+        </div>
+        <div id="mintResultBox" class="mint-result">
+          <div class="empty-state">Inspect any mint to check TransferFeeConfig, PermanentDelegate, NonTransferable, FreezeAuthority &amp; Close-Safety.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LIVE TX CU DECODER & BLOCKHASH TTL CALCULATOR -->
+    <section id="tab-tx" class="panel" role="tabpanel">
+      <div class="panel-header">
+        <div>
+          <h2>Live Transaction CU Decoder &amp; Blockhash Expiry TTL Lens</h2>
+          <p class="muted">
+            Decodes real confirmed Solana v0 transactions, computes a safe <code>+15% ComputeBudget</code> snippet, and
+            probes live <code>getLatestBlockhash</code> to calculate remaining slots &amp; seconds before blockhash expiry.
+          </p>
+        </div>
+        <div class="actions">
+          <button id="probeBlockhashBtn" class="btn btn-secondary" type="button">Probe Live Blockhash TTL</button>
+        </div>
+      </div>
+
+      <!-- NEW IN v0.3: LIVE BLOCKHASH EXPIRY MONITOR -->
+      <div id="blockhashCard" class="card accent-outline">
+        <div class="card-head">
+          <h3>Live Blockhash Freshness &amp; Confirmation Window (<code>getLatestBlockhash</code>)</h3>
+          <span id="bhChip" class="chip">Click Probe Live Blockhash TTL</span>
+        </div>
+        <div id="bhGrid" class="grid-4 compact-grid">
+          <div class="jitter-box"><span>Latest Blockhash</span><strong id="bhHashVal">—</strong></div>
+          <div class="jitter-box"><span>Current Block Height</span><strong id="bhHeightVal">—</strong></div>
+          <div class="jitter-box"><span>Last Valid Block Height</span><strong id="bhValidVal">—</strong></div>
+          <div class="jitter-box"><span>Estimated Window TTL</span><strong id="bhTtlVal" style="color:#14f195">—</strong></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="scan-form">
+          <input
+            id="txSigInput"
+            type="text"
+            class="input flex-1 mono"
+            placeholder="Paste a Solana transaction signature..."
+            aria-label="Solana transaction signature"
+          />
+          <button id="decodeTxBtn" class="btn btn-primary" type="button">Decode Transaction</button>
+          <button id="fetchLatestTxBtn" class="btn btn-secondary" type="button">Fetch Live Devnet Tx</button>
+        </div>
+        <p class="muted small">
+          Pulls real confirmed transactions via <code>getSignaturesForAddress</code> + <code>getTransaction</code> (<code>maxSupportedTransactionVersion: 0</code>).
+        </p>
+      </div>
+
+      <div id="txAlert" class="alert hidden"></div>
+
+      <div class="grid-4">
+        <article class="stat-card">
+          <span class="stat-label">Execution Status</span>
+          <strong id="txStatusVal" class="stat-value">—</strong>
+          <span id="txSlotSub" class="stat-sub">Slot: —</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Compute Units Used</span>
+          <strong id="txCuVal" class="stat-value">—</strong>
+          <span id="txCuSub" class="stat-sub">meta.computeUnitsConsumed</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Total Fee Paid</span>
+          <strong id="txFeeVal" class="stat-value">—</strong>
+          <span id="txFeeSplitSub" class="stat-sub">Base vs. Priority: —</span>
+        </article>
+        <article class="stat-card accent-card">
+          <span class="stat-label">Recommended CU Limit (+15%)</span>
+          <strong id="txVerdictVal" class="stat-value">—</strong>
+          <span id="txEffSub" class="stat-sub">Prevents CU overpayment</span>
+        </article>
+      </div>
+
+      <div class="split-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Invoked Programs &amp; Copyable ComputeBudget Snippet</h3>
+            <button id="copyCuSnippetBtn" class="pill-btn" type="button" disabled>Copy TS Snippet</button>
+          </div>
+          <ul id="txProgramList" class="clean-list mono small">
+            <li class="muted">Click "Fetch Live Devnet Tx" or paste a signature to decode.</li>
+          </ul>
+          <pre id="cuSnippetBox" class="log-box snippet-box">// Decode any transaction to generate an exact +15% ComputeBudgetProgram snippet.</pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Onchain Execution Log Preview</h3>
+            <span id="txProgCount" class="chip">0 programs</span>
+          </div>
+          <pre id="txLogsBox" class="log-box">Waiting for transaction decode...</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: v0.3 BUILDER LOG & TAKEAWAYS -->
+    <section id="tab-notes" class="panel" role="tabpanel">
+      <div class="panel-header">
+        <div>
+          <h2>Build Station — Race Update #3 (v0.1 → v0.2 → v0.3)</h2>
+          <p class="muted">
+            Three shipping sprints in public, real Solana RPC edge cases hit along the way, and copy-pasteable engineering takeaways.
+          </p>
+        </div>
+      </div>
+
+      <div class="notes-grid">
+        <article class="card note-card">
+          <span class="note-tag">v0.3 New · Token-2022 Withheld-Fee Trap</span>
+          <h3>Zero-balance Token-2022 accounts STILL fail to close if fees are withheld</h3>
+          <p>
+            Even when <code>uiAmount === 0</code>, a Token-2022 account with the <strong>TransferFeeAmount</strong> extension cannot be closed
+            if <code>withheldAmount &gt; 0</code> — <code>spl-token close --program-2022</code> throws an onchain error!
+          </p>
+          <p class="highlight">
+            <strong>Fix in v0.3:</strong> Inspect <code>account.data.parsed.info.extensions</code> automatically, mark blocked accounts clearly,
+            subtract them from immediately reclaimable SOL, and generate the exact harvest/withdraw remediation command.
+          </p>
+        </article>
+
+        <article class="card note-card">
+          <span class="note-tag">v0.3 New · Lantern Local vs. Public Diff</span>
+          <h3>Why local RPCs (Lantern / FluxRPC) matter for blockhash expiry</h3>
+          <p>
+            Public RPCs introduce 150–600 ms round-trip spikes and sudden <code>HTTP 429</code> drops — burning precious slots out of a
+            ~150-block (~60 s) blockhash confirmation window during congestion.
+          </p>
+          <p class="highlight">
+            <strong>Fix in v0.3:</strong> Added a dual-series 5x Jitter Diff chart comparing Public RPC vs. Local <code>127.0.0.1:8899</code>
+            plus a live <code>getLatestBlockhash</code> TTL countdown monitor.
+          </p>
+        </article>
+
+        <article class="card note-card">
+          <span class="note-tag">v0.3 New · Right-Sizing Compute Units</span>
+          <h3>Stop paying priority fees on Solana's default 200,000 CU budget</h3>
+          <p>
+            Solana charges priority fees per <em>requested</em> CU limit, not actual consumed CU. A simple transfer using 450 CU pays ~440x
+            more priority fee if you leave the default 200,000 CU limit unset.
+          </p>
+          <p class="highlight">
+            <strong>Fix in v0.3:</strong> Auto-generates a ready-to-paste <code>ComputeBudgetProgram.setComputeUnitLimit</code> snippet sized to
+            <code>actualCU × 1.15</code> from any decoded live transaction.
+          </p>
+        </article>
+
+        <article class="card note-card">
+          <span class="note-tag">Full Race Cadence · 3 Public Releases</span>
+          <h3>SolPulse shipping timeline for Winter Challenge</h3>
+          <ul class="clean-list">
+            <li><strong>v0.1 (Dec 26):</strong> Live RPC latency, P50/P75/P90 priority fee chart, read-only SPL rent scanner.</li>
+            <li><strong>v0.2 (Dec 27):</strong> 5x Jitter sparkline, dual SPL + Token-2022 audit, live v0 Tx CU Decoder.</li>
+            <li><strong>v0.3 (Dec 28):</strong> Head-to-head Lantern vs. Public RPC Diff, Token-2022 <code>withheldAmount</code> close-blocker + Mint Extension lookup, live Blockhash TTL &amp; <code>+15% CU</code> snippet generator.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>SolPulse v0.3 · Built in public for Superteam Vietnam Build Station: Winter Challenge</span>
+    <span>100% Read-Only · Zero dependencies · MIT Open Source · Never asks for private keys</span>
+  </footer>
+
+  <!-- Built-in Presentation Subtitle Overlay for Race Update #3 -->
+  <div id="demoOverlay" class="demo-overlay hidden" role="region" aria-live="polite" aria-label="Demo subtitles">
+    <div class="demo-controls">
+      <span id="demoStepBadge" class="demo-step-badge">Step 1 / 6</span>
+      <div class="demo-btn-group">
+        <button id="demoPrevBtn" class="demo-mini-btn" type="button">Prev</button>
+        <button id="demoPauseBtn" class="demo-mini-btn" type="button">Pause</button>
+        <button id="demoNextBtn" class="demo-mini-btn" type="button">Next</button>
+        <button id="demoStopBtn" class="demo-mini-btn demo-mini-danger" type="button">Exit</button>
+      </div>
+    </div>
+    <div class="demo-subtitle-box">
+      <p id="demoSubtitleText" class="demo-subtitle-text"></p>
+      <div class="demo-progress-track">
+        <div id="demoProgressFill" class="demo-progress-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
