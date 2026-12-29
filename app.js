@@ -768,25 +768,40 @@ async function inspectMint(mintOverride, rpcOverride) {
     const exts = Array.isArray(info.extensions) ? info.extensions : [];
     const hasTransferFee = exts.some((e) => e.extension === "transferFeeConfig");
     const feeCfg = exts.find((e) => e.extension === "transferFeeConfig")?.state?.newerTransferFee;
+    const permDel = exts.find((e) => e.extension === "permanentDelegate")?.state?.delegate || null;
+    const tHook = exts.find((e) => e.extension === "transferHook")?.state?.programId || null;
+    const confMint = exts.find((e) => e.extension === "confidentialTransferMint")?.state || null;
+    const defState = exts.find((e) => e.extension === "defaultAccountState")?.state?.state || null;
+
+    const riskFlags = [];
+    if (permDel) riskFlags.push(`CRITICAL Permanent Delegate (${shortAddr(permDel)}): authority can transfer/burn tokens from any holder ATA without owner signature.`);
+    if (tHook) riskFlags.push(`CAUTION Transfer Hook (${shortAddr(tHook)}): custom program runs on every transfer and can reject transfers or enforce allowlists.`);
+    if (hasTransferFee) riskFlags.push(`WITHHELD-FEE (${feeCfg?.transferFeeBasisPoints ?? "?"} bps): zero-balance ATAs with withheld fees cannot be closed until harvested.`);
+    if (confMint) riskFlags.push(`PRIVACY Confidential Transfer enabled${confMint.auditorElgamalPubkey ? " (with auditor key)" : ""}.`);
+    if (defState === "frozen") riskFlags.push("FREEZE DefaultAccountState=frozen: new token accounts start frozen until thawed by authority.");
+
+    const riskVerdict = permDel ? "HIGH CUSTODY RISK" : (tHook || hasTransferFee || defState === "frozen" ? "CAUTION / EXTENDED" : "LOW RISK");
+    const riskColor = permDel ? "#f87171" : (tHook || hasTransferFee ? "#fbbf24" : "#14f195");
 
     const extBadges = exts.length
       ? exts
           .map((e) => {
-            const cls = e.extension === "transferFeeConfig" || e.extension === "permanentDelegate" ? "ext-block" : "ext-info";
+            const cls = e.extension === "transferFeeConfig" || e.extension === "permanentDelegate" || e.extension === "transferHook" ? "ext-block" : "ext-info";
             return `<span class="ext-badge ${cls}">${escapeHtml(e.extension)}</span>`;
           })
           .join("")
       : `<span class="ext-badge ext-ok">Standard Mint (No Extensions)</span>`;
 
-    els.mintStatusChip.textContent = `Live ${is2022 ? "Token-2022" : "SPL"} · ${res.latencyMs}ms`;
+    els.mintStatusChip.textContent = `v0.4 Audit · ${is2022 ? "Token-2022" : "SPL"} · ${res.latencyMs}ms`;
     els.mintResultBox.innerHTML = `
       <div class="mint-grid">
-        <div class="jitter-box"><span>Program</span><strong style="color:${is2022 ? "#e9d5ff" : "#7dd3fc"}">${is2022 ? "Token-2022" : "Legacy SPL"}</strong></div>
-        <div class="jitter-box"><span>Decimals / Supply</span><strong>${info.decimals ?? "?"} dec · ${escapeHtml(String(info.supply || "0").slice(0, 12))}</strong></div>
-        <div class="jitter-box"><span>Transfer Fee</span><strong style="color:${hasTransferFee ? "#fbbf24" : "#14f195"}">${hasTransferFee ? `${feeCfg?.transferFeeBasisPoints ?? "?"} bps (Watch Withheld!)` : "None (0 bps)"}</strong></div>
+        <div class="jitter-box"><span>Program / Risk Verdict</span><strong style="color:${riskColor}">${is2022 ? "Token-2022" : "Legacy SPL"} · ${riskVerdict}</strong></div>
+        <div class="jitter-box"><span>Permanent Delegate</span><strong style="color:${permDel ? "#f87171" : "#14f195"}">${permDel ? shortAddr(permDel) + " (SEIZABLE)" : "None (Safe)"}</strong></div>
+        <div class="jitter-box"><span>Transfer Hook / Fee</span><strong style="color:${tHook || hasTransferFee ? "#fbbf24" : "#14f195"}">${tHook ? "Hook " + shortAddr(tHook) : (hasTransferFee ? `${feeCfg?.transferFeeBasisPoints ?? "?"} bps` : "None")}</strong></div>
         <div class="jitter-box"><span>Freeze Authority</span><strong style="font-size:0.86rem">${info.freezeAuthority ? shortAddr(info.freezeAuthority) : "Revoked (None)"}</strong></div>
       </div>
-      <div>${extBadges}</div>
+      <div style="margin:6px 0">${extBadges}</div>
+      ${riskFlags.length ? `<div class="muted small" style="margin-top:6px;line-height:1.5">${riskFlags.map(f => `• ${escapeHtml(f)}`).join("<br/>")}</div>` : `<div class="muted small" style="margin-top:6px;color:#6ee7b7">• No dangerous Token-2022 transfer-seizure, hook, or withheld-fee extensions detected.</div>`}
     `;
   } catch (err) {
     els.mintStatusChip.textContent = "Lookup Error";
